@@ -219,3 +219,31 @@ At the end of every development session:
 Never mark a feature as completed and tested unless it has actually been verified.
 
 This file is the project's development progress reference. Always inspect it before continuing work.
+## Milestone 1A — Complete
+
+Status: Completed and tested in Roblox Studio.
+GitHub: Committed and pushed.
+
+### Files implemented
+- src/shared/Config.luau
+- src/shared/Remotes.luau
+- src/server/Util/Logger.luau
+- src/server/init.server.luau
+
+### Tests completed
+- Configuration validation: Passed.
+- Invalid MAX_PLAYERS test: Passed.
+- RemoteEvent creation: Passed.
+- Server startup and error handling: Passed.
+- Final startup test after restoring configuration: Passed.
+- Rojo build: Passed.
+
+### Known notes
+- Creator Dashboard Maximum Visitor Count is set to 4.
+- Roblox Studio still reports Players.MaxPlayers as 60 during testing.
+- An unrelated Roblox asset permission warning appears in Output.
+- No actual gameplay systems have been implemented yet.
+
+### Next milestone
+Milestone 1B — Multiplayer Foundation.
+Do not begin until the Milestone 1A completion is recorded and reviewed.
