@@ -6,29 +6,28 @@ Last Updated: December 20, 2026
 
 **Project:** The Accounting Office  
 **Platform:** Roblox  
-**Language:** Luau  
+**Language:** Luau (`--!strict`)  
 **Development Method:** AI-assisted development  
-**Primary AI Developer:** Claude  
-**Secondary AI Reviewer:** Gemini  
-**Version Control:** GitHub  
-**Project Synchronization:** Rojo  
+**Primary Architect & Developer:** Gemini  
+**Independent Code Reviewer & Secondary Developer:** Claude  
+**Development Coordinator & Reviewer:** ChatGPT  
+**Version Control:** GitHub (Private repository)  
+**Project Synchronization:** Rojo 7.8.1  
 
-The game is a four-player cooperative accounting simulation focused on office management, bookkeeping, financial investigation, and reconciliation.
+The game is a four-player cooperative accounting simulation focused on office management, double-entry bookkeeping, financial investigation, and reconciliation.
 
 ## 2. Development Environment
 
 | Tool | Status |
 |---|---|
-| Roblox Studio | Installed |
-| Visual Studio Code | Installed |
-| Git | Installed |
-| GitHub Desktop | Installed |
-| Rojo CLI | Installed |
-| Rojo Studio Plugin | Installed |
+| Roblox Studio | Installed & Verified |
+| Visual Studio Code | Installed & Verified |
+| Git | Installed & Verified |
+| GitHub Desktop | Installed & Verified |
+| Rojo CLI (7.8.1) | Installed & Verified |
+| Rojo Studio Plugin | Installed & Verified |
 | Rojo synchronization | Verified |
-| GitHub repository | Created |
-| GitHub visibility | Private |
-| Initial project backup | Pushed |
+| GitHub repository | Created (Private) |
 
 ## 3. Current Project Structure
 
@@ -38,9 +37,16 @@ TheAccountingOffice/
 │   ├── client/
 │   │   └── init.client.luau
 │   ├── server/
+│   │   ├── Services/
+│   │   │   └── PlayerService.luau
+│   │   ├── Util/
+│   │   │   ├── Logger.luau
+│   │   │   └── RateLimiter.luau
 │   │   └── init.server.luau
 │   └── shared/
-│       └── Hello.luau
+│       ├── Config.luau
+│       ├── Hello.luau
+│       └── Remotes.luau
 ├── .gitattributes
 ├── .gitignore
 ├── aftman.toml
@@ -50,200 +56,148 @@ TheAccountingOffice/
 └── PROJECT_STATUS.md
 ```
 
-## 4. Completed Development
+## 4. Current Development Stage
 
-### Development Environment
+* **Stage 0 — Development Environment Setup:** COMPLETED & VERIFIED
+* **Stage 1 — Core Multiplayer Foundation:** IN PROGRESS
+* **Milestone 1A (Server Bootstrap Foundation):** COMPLETED, TESTED, COMMITTED & PUSHED
+* **Milestone 1B (Multiplayer Foundation & Player Admission):** COMPLETED & TESTED (ready to commit and push)
+* **Milestone 1C (Shared Game State & Safe Snapshots):** NEXT MILESTONE (not started)
+* **Milestone 1D (Lobby, Readiness & Soft Roles):** PLANNED
+* **Stage 2 — Game Clock (Milestone 1E):** PLANNED
+* **Stages 3–8:** PLANNED
 
-- [x] Installed Roblox Studio.
-- [x] Installed Visual Studio Code.
-- [x] Installed Git and GitHub Desktop.
-- [x] Installed Rojo CLI version 7.8.1.
-- [x] Installed Rojo Studio Plugin.
-- [x] Created initial Rojo project structure.
-- [x] Connected Rojo to Roblox Studio.
-- [x] Verified synchronization.
-- [x] Successfully executed a server script.
-- [x] Successfully executed a client script.
-- [x] Created private GitHub repository.
-- [x] Pushed initial project to GitHub.
+## 5. Completed Milestones
 
-### Current Test Scripts
+### Stage 0 — Development Environment Setup
 
-`src/server/init.server.luau`
+Status: Completed, verified, and pushed to GitHub.
 
-```lua
-print("THE ACCOUNTING OFFICE")
-print("Server connection successful!")
-print("Welcome to the accounting team.")
-```
+* [x] Installed Roblox Studio, Visual Studio Code, Git, GitHub Desktop, Rojo CLI 7.8.1, and Rojo Studio Plugin.
+* [x] Created Rojo project structure (`src/server`, `src/client`, `src/shared`) and verified Studio synchronization.
+* [x] Created private GitHub repository and pushed initial backup.
 
-The server script has been verified in Roblox Studio Output.
+### Milestone 1A — Server Bootstrap Foundation
 
-The existing client initialization script also successfully prints:
+Status: Completed, tested in Roblox Studio, committed and pushed to GitHub.
 
-```text
-Hello world, from client!
-```
+**Files implemented:**
 
-### Known Warning
+* `src/shared/Config.luau`
+* `src/shared/Remotes.luau`
+* `src/server/Util/Logger.luau`
+* `src/server/init.server.luau`
 
-Roblox Studio displayed an asset permission warning:
+**Tests completed:**
 
-`Asset is not approved for the requester`
+* Configuration validation: Passed.
+* Invalid `MAX_PLAYERS` test: Passed.
+* RemoteEvent creation (`StateSnapshot`, `Notice`, `ClientReady`, `SetReady`): Passed.
+* Server startup and error handling: Passed.
+* Final startup test after restoring configuration: Passed.
+* Rojo build: Passed.
 
-The source of this warning has not yet been investigated. It is not currently preventing the tested scripts from running.
+### Milestone 1B — Multiplayer Foundation
 
-## 5. Current Development Stage
+Status: Completed and tested in Roblox Studio (pending GitHub commit/push).
 
-**Stage 0: Development Environment Setup**
+**Files created:**
 
-Status: COMPLETED.
+* `src/server/Util/RateLimiter.luau`
+* `src/server/Services/PlayerService.luau`
 
-**Stage 1: Core Multiplayer Foundation**
+**Files modified:**
 
-Status: NOT STARTED.
+* `src/server/init.server.luau`
+* `src/client/init.client.luau`
+* `CLAUDE.md`
+* `PROJECT_STATUS.md`
 
-## 6. Planned Development Roadmap
+**Implemented features:**
 
-### Stage 1 — Core Foundation
+* Server-authoritative `PlayerAdded` and `PlayerRemoving` lifecycle management.
+* Existing-player registration loop during startup with `UserId` deduplication.
+* Atomic server-side 4-player capacity enforcement (kicks any 5th player with `"This office is full (4/4 players)."` without altering the admitted roster count).
+* `ALLOW_LATE_JOIN` foundation with a simple join-gate hook ready for Milestone 1C.
+* Per-player, per-action sliding-window rate limiting (`RateLimiter`) with automatic disconnect cleanup.
+* Untrusted `ClientReady` handshake (treated strictly as a script-loaded signal, never as proof of client trust).
+* Validated, server-generated `Notice` messages (`info`, `warn`, `error`) with bounded client startup waits.
 
-- [ ] Server initialization.
-- [ ] Player joining and leaving management.
-- [ ] Four-player capacity management.
-- [ ] Lobby system.
-- [ ] Player readiness system.
-- [ ] Shared game state.
-- [ ] Basic multiplayer testing.
+**Actual tests performed and results:**
 
-### Stage 2 — Game Clock
+* 1-player solo playtest: Passed.
+* 2-player local server test: Passed.
+* 4-player local server test: Passed (all four clients received welcome notifications showing roster progression from 1/4 through 4/4).
+* 5-player local server capacity test: Passed based on four client welcome notifications and the fifth player's confirmed kick message. Server-side admission logs were not independently captured during this final test.
+* `ClientReady` handshake: Passed.
+* Welcome notifications (`Notice`): Passed.
+* Rojo build: Passed.
+* Server startup: Passed.
 
-- [ ] Server-controlled game clock.
-- [ ] Weekday schedule.
-- [ ] Saturday schedule.
-- [ ] Sunday rest day.
-- [ ] Daily transitions.
-- [ ] Workday deadlines.
+## 6. Known Limitations, Untested Behavior & Open Notes
+
+* **Rate limiter stress testing:** `RateLimiter.luau` is implemented, wired to `ClientReady`, and cleans up on disconnect, but rapid-fire spam throttling has not yet been explicitly stress-tested with a simulated spam client.
+* **Late-join rejection & mid-game sync:** `ALLOW_LATE_JOIN` is configured (`true`) and the join-gate hook exists in `PlayerService`, but mid-game rejoining and current-day state synchronization are intentionally deferred to Milestone 1C once shared game state exists.
+* **Studio `Players.MaxPlayers` value:** Creator Dashboard Maximum Visitor Count is set to 4, but Roblox Studio still reports `Players.MaxPlayers` as 60 during local testing (expected warning logged at startup; `PlayerService` enforces the 4-player cap on the server).
+* **Asset permission warning:** An unrelated Roblox Studio warning (`Asset is not approved for the requester`) still appears in Output. It has not yet been investigated and is not blocking script execution.
+* **Unused starter file:** `src/shared/Hello.luau` from the initial Rojo template still exists in the repository and is unused.
+* **Gameplay systems:** No lobby countdown, game clock, accounting engine, documents, or UI systems have been implemented yet.
+
+## 7. Planned Development Roadmap
+
+### Stage 1 — Core Foundation (Remaining)
+
+* [ ] **Milestone 1C — Shared Game State & Safe Snapshots:** Central server game state, phase machine, safe `StateSnapshot` broadcasting (stripping all server-only secrets), and live mid-game rejoin synchronization.
+* [ ] **Milestone 1D — Lobby, Readiness & Soft Roles:** `SetReady` toggle, lobby countdown (`LOBBY_COUNTDOWN_SECONDS`), suggested soft role selection, and minimal PC/mobile lobby UI.
+
+### Stage 2 — Game Clock (Milestone 1E)
+
+* [ ] Server-controlled game clock (`REAL_SECONDS_PER_GAME_HOUR`, Studio-only `DEV_TIME_MULTIPLIER`, periodic resync).
+* [ ] Weekday schedule (Monday–Friday, 9 AM–5 PM) and Saturday schedule (9 AM–7 PM).
+* [ ] Sunday rest day / end-of-week transition and workday deadlines.
 
 ### Stage 3 — Accounting System
 
-- [ ] Chart of Accounts.
-- [ ] Journal entry system.
-- [ ] Debit and credit validation.
-- [ ] General Ledger.
-- [ ] Actual balance management.
-- [ ] Recorded balance management.
-- [ ] Transaction history.
+* [ ] Chart of Accounts and integer-cent USD (`$`) currency utilities.
+* [ ] Double-entry journal entry system and debit/credit validation.
+* [ ] General Ledger, transaction IDs, duplicate prevention, and audit trail.
+* [ ] Server-only Actual Balance and client-visible Recorded Balance management.
 
 ### Stage 4 — Documents and Evidence
 
-- [ ] Document generation.
-- [ ] Document collection.
-- [ ] Document verification.
-- [ ] Document filing.
-- [ ] Evidence cross-referencing.
-- [ ] Document status management.
+* [ ] Document generation, collection, verification, filing, cross-referencing, and status management.
 
 ### Stage 5 — Office Operations
 
-- [ ] Interactive computers.
-- [ ] Printers.
-- [ ] Photocopiers.
-- [ ] Filing cabinets.
-- [ ] Office supplies.
-- [ ] Equipment maintenance.
+* [ ] Interactive computers, printers, photocopiers, filing cabinets, office supplies, and equipment maintenance with shared usage locks.
 
 ### Stage 6 — Investigation and Reconciliation
 
-- [ ] Discrepancy detection.
-- [ ] Evidence investigation.
-- [ ] Bank reconciliation.
-- [ ] Correction approvals.
-- [ ] Audit trail.
+* [ ] Discrepancy detection (`Actual - Recorded`), evidence investigation, bank reconciliation, correction approvals, and audit trail.
 
 ### Stage 7 — Weekly Progression
 
-- [ ] Daily transaction generation.
-- [ ] Random solvable events.
-- [ ] Daily objectives.
-- [ ] Saturday final audit.
-- [ ] Final submission.
-- [ ] Team performance rating.
+* [ ] Daily transaction generation, solvable random events, daily objectives, Saturday final audit (with 2-player confirmation when multiple players are present), final submission, and team performance rating.
 
 ### Stage 8 — Interface and Polish
 
-- [ ] Main dashboard.
-- [ ] Accounting terminal.
-- [ ] Document interface.
-- [ ] Reconciliation interface.
-- [ ] Final submission interface.
-- [ ] Sound and visual feedback.
-- [ ] Performance optimization.
-- [ ] PC and mobile testing.
+* [ ] Main dashboard, accounting terminal, document interface, reconciliation interface, final submission interface, sound/visual feedback, performance optimization, and PC/mobile testing.
 
-## 7. Important Architecture Requirements
+## 8. Approved Architecture & Design Decisions
 
-- Financial calculations must be server-authoritative.
-- Actual balance must never be exposed to ordinary clients.
-- Clients must not directly modify financial records.
-- Journal entries must follow double-entry accounting.
-- Transactions must be validated and protected against duplication.
-- Shared equipment must be synchronized.
-- Players must be able to join and leave without corrupting game state.
+* All financial calculations and critical game logic are server-authoritative.
+* **Actual Balance** is strictly server-only and must never be exposed to ordinary clients or replicated objects.
+* Currency is displayed in **US Dollars ($)** and stored internally as **integer cents** (e.g., `1250` = `$12.50`).
+* Every client request is validated independently on the server with per-action rate limiting; `ClientReady` never grants trust.
+* Soft roles are used across the office; final Saturday audit submission requires second-player confirmation when multiple players are present.
+* `MIN_PLAYERS_TO_START` stays at `1` during development for solo testing.
+* Each Monday–Saturday workweek is a self-contained session initially (no mid-week DataStore saving in Stages 1–7).
 
-## 8. Current Next Task
+## 9. Next Milestone
 
-Build the initial multiplayer foundation.
+**Milestone 1C — Shared Game State & Safe Snapshots**
 
-Recommended implementation order:
+Planned scope (do not begin until Milestone 1B is committed and Milestone 1C design is approved):
 
-1. Review existing scripts and project configuration.
-2. Create a server initialization module.
-3. Implement player joining and leaving management.
-4. Enforce a maximum of four players.
-5. Implement a basic lobby and readiness system.
-6. Test with multiple Roblox Studio clients.
-
-Do not begin accounting mechanics until the multiplayer foundation is tested.
-
-## 9. Session Handoff Instructions
-
-At the end of every development session:
-
-1. Update this document.
-2. Record all created and modified files.
-3. Record which features were successfully tested.
-4. Record incomplete features and known bugs.
-5. Record the exact next development task.
-6. Identify any uncommitted or unpushed changes.
-
-Never mark a feature as completed and tested unless it has actually been verified.
-
-This file is the project's development progress reference. Always inspect it before continuing work.
-## Milestone 1A — Complete
-
-Status: Completed and tested in Roblox Studio.
-GitHub: Committed and pushed.
-
-### Files implemented
-- src/shared/Config.luau
-- src/shared/Remotes.luau
-- src/server/Util/Logger.luau
-- src/server/init.server.luau
-
-### Tests completed
-- Configuration validation: Passed.
-- Invalid MAX_PLAYERS test: Passed.
-- RemoteEvent creation: Passed.
-- Server startup and error handling: Passed.
-- Final startup test after restoring configuration: Passed.
-- Rojo build: Passed.
-
-### Known notes
-- Creator Dashboard Maximum Visitor Count is set to 4.
-- Roblox Studio still reports Players.MaxPlayers as 60 during testing.
-- An unrelated Roblox asset permission warning appears in Output.
-- No actual gameplay systems have been implemented yet.
-
-### Next milestone
-Milestone 1B — Multiplayer Foundation.
-Do not begin until the Milestone 1A completion is recorded and reviewed.
+1. Create shared snapshot types (`src/shared/Types.luau`) and `src/server/Services/GameStateService.luau`.
+2. Define the server game phase machine (`Lobby`, `Countdown`,

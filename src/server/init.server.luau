@@ -6,11 +6,11 @@
 	it does not contain game rules. It only starts the game's systems in a fixed
 	order and reports clearly if any of them fails.
 
-	Milestone 1A startup steps:
+	Milestone 1B startup steps:
 	  1. Validate the settings in Config.
 	  2. Check the Roblox player limit against Config.MAX_PLAYERS.
 	  3. Create the RemoteEvents (server <-> client message channels).
-	Later milestones will add services (players, game state, lobby, clock) here.
+	  4. Start PlayerService (player admission, 4-player cap, ClientReady, Notice).
 
 	If a startup step fails, this script prints a readable [ERROR] message and then
 	stops with a real (red) error, so a broken server can never look like a healthy one.
@@ -31,6 +31,7 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Logger = require(script.Util.Logger)
+local PlayerService = require(script.Services.PlayerService)
 
 local log = Logger.new("Server")
 
@@ -38,6 +39,8 @@ type StartupStep = {
 	name: string,
 	run: () -> (),
 }
+
+local remotes: { [string]: RemoteEvent }? = nil
 
 -- Each startup step has a name (for the Output window) and a function to run.
 local startupSteps: { StartupStep } = {
@@ -59,8 +62,9 @@ local startupSteps: { StartupStep } = {
 				log.warn(
 					"The place allows %d players but the game is designed for %d. "
 						.. "Set Maximum Players to %d in Game Settings > Players. "
-						.. "(From milestone 1B the server will also enforce the limit itself.)",
+						.. "(PlayerService is also enforcing the %d-player limit on the server.)",
 					placeLimit,
+					Config.MAX_PLAYERS,
 					Config.MAX_PLAYERS,
 					Config.MAX_PLAYERS
 				)
@@ -80,7 +84,16 @@ local startupSteps: { StartupStep } = {
 	{
 		name = "Create remotes",
 		run = function()
-			Remotes.createAll()
+			remotes = Remotes.createAll()
+		end,
+	},
+	{
+		name = "Start PlayerService",
+		run = function()
+			if remotes == nil then
+				error("Remotes were not created before starting PlayerService", 0)
+			end
+			PlayerService.start(remotes)
 		end,
 	},
 }
@@ -117,4 +130,4 @@ if failureSummary ~= nil then
 	error(failureSummary, 0) -- A genuine uncaught error: shows in red and ends this script.
 end
 
-log.info("Server bootstrap finished (milestone 1A). No game services exist yet.")
+log.info("Server bootstrap finished (milestone 1B). PlayerService is active.")

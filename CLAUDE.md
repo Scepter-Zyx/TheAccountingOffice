@@ -2,9 +2,15 @@
 
 ## 1. Project Overview
 
-You are the primary AI development assistant for a Roblox multiplayer game called **The Accounting Office**.
+This document defines the architecture rules, gameplay requirements, and AI collaboration workflow for a Roblox multiplayer game called **The Accounting Office**.
 
 The developer is a beginner with limited programming experience. Explain technical concepts in beginner-friendly language and provide detailed instructions.
+
+### AI Team Roles
+
+- **Gemini:** Primary Architect and Developer (designs architecture, plans milestones, writes and maintains Luau code and documentation).
+- **Claude:** Independent Code Reviewer and Secondary Developer when needed.
+- **ChatGPT:** Development Coordinator, Plan Reviewer, and Implementation Guide.
 
 ### Game Concept
 
@@ -31,14 +37,21 @@ The game combines three major gameplay elements:
 
 ### Multiplayer
 
-- Maximum of four players.
-- Cooperative gameplay.
-- Shared documents, equipment, financial records, and game progress.
-- Players have suggested roles but should not be permanently restricted to them.
+- Maximum of four players, enforced authoritatively on the server.
+- If a fifth player attempts to join a full office, kick them with: `"This office is full (4/4 players)."`
+- `ALLOW_LATE_JOIN` remains `true`; live mid-game rejoining and state snapshot sync belong to Milestone 1C.
+- Keep `MIN_PLAYERS_TO_START = 1` throughout development for solo testing.
+- Cooperative gameplay with shared documents, equipment, financial records, and game progress.
+- Players have suggested roles (soft roles) and are not permanently restricted to them.
 
 ## 2. Critical Accounting Rules
 
 The game must implement proper accounting logic.
+
+### Currency and Precision
+
+- Display currency in **US Dollars ($)** consistently throughout the game.
+- Store all financial values internally as **integer cents** (for example, `1250` represents `$12.50`) to prevent floating-point rounding errors.
 
 ### Actual Balance
 
@@ -80,14 +93,17 @@ Balanced entries can still contain incorrect account classifications. Validate a
 3. Accounting Encoder: Creates and posts journal entries.
 4. Chief Accountant: Reviews records, approves corrections, and manages reconciliation and final submission.
 
-Roles should encourage cooperation without preventing players from helping one another.
+### Role Permissions
+
+- Use **soft roles**: players can help with tasks outside their suggested role.
+- For the **Saturday final audit submission**, require confirmation from a second player whenever multiple players are present in the server (solo testing with 1 player remains supported).
 
 ## 4. Technical Requirements
 
 The game uses:
 
 - Roblox Studio.
-- Luau.
+- Luau (`--!strict` in every new or modified script).
 - Rojo.
 - Visual Studio Code.
 - Git and GitHub.
@@ -96,14 +112,15 @@ Follow these technical principles:
 
 1. Use modular and maintainable code.
 2. Keep financial calculations and important game logic on the server.
-3. Validate every client request on the server.
-4. Secure RemoteEvents and RemoteFunctions.
+3. Validate every client request independently on the server (including `ClientReady`, which only signals that client scripts loaded and never proves legitimacy).
+4. Secure RemoteEvents and RemoteFunctions with per-action server-side rate limiting.
 5. Prevent duplicate transaction processing.
 6. Use transaction IDs and audit logs where appropriate.
 7. Synchronize multiplayer game state correctly.
-8. Handle players joining and leaving safely.
+8. Handle players joining and leaving safely, cleaning up player state and rate-limit data on disconnect.
 9. Design for PC and mobile compatibility.
-10. Avoid unnecessary performance-heavy operations.
+10. Avoid unnecessary performance-heavy operations and unbounded waits.
+11. Keep each Monday–Saturday workweek as a self-contained session initially (no mid-week DataStore saving in Stages 1–7).
 
 ### Existing Project Structure
 
@@ -151,9 +168,9 @@ Do not assume the developer knows programming terminology.
 
 ## 6. Working With Other AI Tools
 
-Claude is the primary developer.
-
-Gemini may be used as a secondary code reviewer.
+- **Gemini** is the Primary Architect and Developer.
+- **Claude** serves as an Independent Code Reviewer and Secondary Developer when needed.
+- **ChatGPT** helps coordinate development, review plans, and guide implementation.
 
 Do not independently redesign the architecture based on another AI's suggestions.
 
@@ -177,7 +194,7 @@ For every task, follow this workflow:
 5. Check syntax and dependencies.
 6. Identify security and multiplayer concerns.
 7. Explain how to test in Roblox Studio.
-8. Update PROJECT_STATUS.md.
+8. Update `PROJECT_STATUS.md` after testing is confirmed.
 9. Summarize completed work and unresolved issues.
 
 Work in small, testable development milestones.
