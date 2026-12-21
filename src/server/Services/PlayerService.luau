@@ -12,9 +12,11 @@
 	     Config.MAX_PLAYERS.
 	  2. Rejected players are NEVER added to admittedPlayers, so their
 	     PlayerRemoving event can never decrement admittedCount.
-	  3. ClientReady only signals that a client's scripts finished loading. It
+	  3. When ALLOW_LATE_JOIN is false, the join gate fails CLOSED if missing,
+	     erroring, or returning a non-boolean value.
+	  4. ClientReady only signals that a client's scripts finished loading. It
 	     NEVER proves a client is legitimate or trustworthy.
-	  4. Notice messages are strictly server-generated and validated before sending.
+	  5. Notice messages are strictly server-generated and validated before sending.
 
 	SIMPLE HOOKS FOR FUTURE MILESTONES (1C+):
 	  - PlayerService.setJoinGate(fn): lets GameStateService report whether a
@@ -51,6 +53,7 @@ export type NoticePayload = {
 
 local FULL_OFFICE_KICK_MESSAGE = "This office is full (4/4 players)."
 local LATE_JOIN_KICK_MESSAGE = "A workday is already in progress. Please try again later."
+local JOIN_GATE_ERROR_KICK_MESSAGE = "Unable to verify office status right now. Please try again shortly."
 local MAX_NOTICE_LENGTH = 300
 
 local VALID_NOTICE_LEVELS: { [string]: boolean } = table.freeze({
@@ -157,15 +160,45 @@ local function admitPlayer(player: Player)
 		return
 	end
 
-	-- 2. Enforce ALLOW_LATE_JOIN foundation when a future milestone sets a join gate.
-	if not Config.ALLOW_LATE_JOIN and isMatchInProgressGate ~= nil then
+	-- 2. Enforce ALLOW_LATE_JOIN (strictly fail-closed when late joining is disabled).
+	if not Config.ALLOW_LATE_JOIN then
+		if isMatchInProgressGate == nil then
+			log.error(
+				"Rejected %s (UserId %d): ALLOW_LATE_JOIN is false, but no join gate is registered (fail-closed).",
+				player.Name,
+				userId
+			)
+			player:Kick(JOIN_GATE_ERROR_KICK_MESSAGE)
+			return
+		end
+
 		local ok, inProgress = pcall(isMatchInProgressGate)
-		if ok and inProgress == true then
+		if not ok then
+			log.error(
+				"Rejected %s (UserId %d): join gate check errored (fail-closed): %s",
+				player.Name,
+				userId,
+				tostring(inProgress)
+			)
+			player:Kick(JOIN_GATE_ERROR_KICK_MESSAGE)
+			return
+		end
+
+		if type(inProgress) ~= "boolean" then
+			log.error(
+				"Rejected %s (UserId %d): join gate returned non-boolean '%s' (fail-closed).",
+				player.Name,
+				userId,
+				typeof(inProgress)
+			)
+			player:Kick(JOIN_GATE_ERROR_KICK_MESSAGE)
+			return
+		end
+
+		if inProgress then
 			log.info("Rejected %s (UserId %d): workday in progress and ALLOW_LATE_JOIN is false.", player.Name, userId)
 			player:Kick(LATE_JOIN_KICK_MESSAGE)
 			return
-		elseif not ok then
-			log.error("Join gate check failed: %s", tostring(inProgress))
 		end
 	end
 
@@ -244,7 +277,7 @@ end
 
 --[[
 	PlayerService.start(remotes)
-	Called once by init.server.luau after Remotes.createAll().
+	Called once by init.server.luau after Remotes.createAll() and GameStateService.start().
 ]]
 function PlayerService.start(remotes: { [string]: RemoteEvent })
 	if started then

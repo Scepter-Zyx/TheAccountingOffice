@@ -6,11 +6,12 @@
 	it does not contain game rules. It only starts the game's systems in a fixed
 	order and reports clearly if any of them fails.
 
-	Milestone 1B startup steps:
+	Milestone 1C startup steps:
 	  1. Validate the settings in Config.
 	  2. Check the Roblox player limit against Config.MAX_PLAYERS.
 	  3. Create the RemoteEvents (server <-> client message channels).
-	  4. Start PlayerService (player admission, 4-player cap, ClientReady, Notice).
+	  4. Start GameStateService (wires join gate and snapshot hooks BEFORE players join).
+	  5. Start PlayerService (player admission, 4-player cap, ClientReady, Notice).
 
 	If a startup step fails, this script prints a readable [ERROR] message and then
 	stops with a real (red) error, so a broken server can never look like a healthy one.
@@ -31,6 +32,7 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Logger = require(script.Util.Logger)
+local GameStateService = require(script.Services.GameStateService)
 local PlayerService = require(script.Services.PlayerService)
 
 local log = Logger.new("Server")
@@ -88,6 +90,15 @@ local startupSteps: { StartupStep } = {
 		end,
 	},
 	{
+		name = "Start GameStateService",
+		run = function()
+			if remotes == nil then
+				error("Remotes were not created before starting GameStateService", 0)
+			end
+			GameStateService.start(remotes)
+		end,
+	},
+	{
 		name = "Start PlayerService",
 		run = function()
 			if remotes == nil then
@@ -130,4 +141,4 @@ if failureSummary ~= nil then
 	error(failureSummary, 0) -- A genuine uncaught error: shows in red and ends this script.
 end
 
-log.info("Server bootstrap finished (milestone 1B). PlayerService is active.")
+log.info("Server bootstrap finished (milestone 1C). GameStateService and PlayerService are active.")
