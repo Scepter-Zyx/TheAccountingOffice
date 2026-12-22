@@ -6,12 +6,13 @@
 	it does not contain game rules. It only starts the game's systems in a fixed
 	order and reports clearly if any of them fails.
 
-	Milestone 1C startup steps:
+	Milestone 1D startup steps:
 	  1. Validate the settings in Config.
 	  2. Check the Roblox player limit against Config.MAX_PLAYERS.
 	  3. Create the RemoteEvents (server <-> client message channels).
-	  4. Start GameStateService (wires join gate and snapshot hooks BEFORE players join).
-	  5. Start PlayerService (player admission, 4-player cap, ClientReady, Notice).
+	  4. Start GameStateService (wires join gate and transactional player handlers).
+	  5. Start LobbyService (wires LobbyIntegration and SetReady/SetRole BEFORE players join).
+	  6. Start PlayerService (player admission, 4-player cap, ClientReady, Notice).
 
 	If a startup step fails, this script prints a readable [ERROR] message and then
 	stops with a real (red) error, so a broken server can never look like a healthy one.
@@ -33,6 +34,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Logger = require(script.Util.Logger)
 local GameStateService = require(script.Services.GameStateService)
+local LobbyService = require(script.Services.LobbyService)
 local PlayerService = require(script.Services.PlayerService)
 
 local log = Logger.new("Server")
@@ -99,6 +101,15 @@ local startupSteps: { StartupStep } = {
 		end,
 	},
 	{
+		name = "Start LobbyService",
+		run = function()
+			if remotes == nil then
+				error("Remotes were not created before starting LobbyService", 0)
+			end
+			LobbyService.start(remotes)
+		end,
+	},
+	{
 		name = "Start PlayerService",
 		run = function()
 			if remotes == nil then
@@ -141,4 +152,4 @@ if failureSummary ~= nil then
 	error(failureSummary, 0) -- A genuine uncaught error: shows in red and ends this script.
 end
 
-log.info("Server bootstrap finished (milestone 1C). GameStateService and PlayerService are active.")
+log.info("Server bootstrap finished (milestone 1D). GameStateService, LobbyService, and PlayerService are active.")

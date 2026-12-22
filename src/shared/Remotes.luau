@@ -7,17 +7,15 @@
 	game uses, plus helpers to create and find them.
 
 	DIRECTION OF EACH CHANNEL
-	  StateSnapshot  server -> client   Full copy of the shared game state.
+	  StateSnapshot  server -> client   Full copy of the shared public game state.
 	  Notice         server -> client   Short messages for a player (e.g. "The office is full").
 	  ClientReady    client -> server   "My scripts are loaded, please send me the state."
 	  SetReady       client -> server   "I am ready / not ready" (lobby).
+	  SetRole        client -> server   "I choose / clear this suggested role" (lobby).
 
 	SECURITY REMINDER: the server must treat everything a client sends as
 	UNTRUSTED. Every client -> server channel must check who sent it and what
-	it contains before doing anything. (We add those checks in milestones 1B-1D.)
-
-	In milestone 1A the channels are only created. Nothing listens to them yet,
-	so if a client fires one, nothing happens - that is safe.
+	it contains before doing anything.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +33,7 @@ local names = table.freeze({
 	NOTICE = "Notice",
 	CLIENT_READY = "ClientReady",
 	SET_READY = "SetReady",
+	SET_ROLE = "SetRole",
 })
 Remotes.Names = names
 
@@ -44,6 +43,7 @@ local ALL_NAMES: { string } = table.freeze({
 	names.NOTICE,
 	names.CLIENT_READY,
 	names.SET_READY,
+	names.SET_ROLE,
 })
 
 local function isKnownName(name: string): boolean

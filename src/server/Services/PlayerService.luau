@@ -2,28 +2,26 @@
 --[[
 	PlayerService.luau  (server service)
 
-	Manages who is allowed in the office, tracks admitted players, handles the
-	ClientReady handshake, sends server-generated Notice messages, and cleans up
-	data when players leave.
+	Manages who is allowed in the office, tracks admitted players, coordinates
+	transactional admission and ClientReady commits, sends server-generated
+	Notice messages, and cleans up data when players leave.
 
-	KEY SECURITY RULES:
-	  1. Player admission is synchronous (zero yields between checking capacity
-	     and recording the player), so simultaneous joins can never exceed
-	     Config.MAX_PLAYERS.
-	  2. Rejected players are NEVER added to admittedPlayers, so their
-	     PlayerRemoving event can never decrement admittedCount.
-	  3. When ALLOW_LATE_JOIN is false, the join gate fails CLOSED if missing,
+	KEY SECURITY & TRANSACTIONAL RULES:
+	  1. Player admission is synchronous (zero yields), so simultaneous joins
+	     can never exceed Config.MAX_PLAYERS.
+	  2. When ALLOW_LATE_JOIN is false, the join gate fails CLOSED if missing,
 	     erroring, or returning a non-boolean value.
-	  4. ClientReady only signals that a client's scripts finished loading. It
-	     NEVER proves a client is legitimate or trustworthy.
+	  3. Admission is transactional: PlayerService temporarily admits the player
+	     and synchronously invokes admissionHandler(player). If the handler is
+	     missing, throws, or returns false, revokeAdmission() runs exactly once,
+	     removing the player cleanly without firing onPlayerRemoved or allowing
+	     double-decrement on PlayerRemoving.
+	  4. ClientReady is transactional: record.clientReady stays false until
+	     clientReadyHandler validates the candidate snapshot and invokes the
+	     commitReady() closure. Once commitReady() has executed, record.clientReady
+	     remains true even if a post-commit error occurs. Welcome Notice is sent
+	     only on normal committed completion.
 	  5. Notice messages are strictly server-generated and validated before sending.
-
-	SIMPLE HOOKS FOR FUTURE MILESTONES (1C+):
-	  - PlayerService.setJoinGate(fn): lets GameStateService report whether a
-	    workday is currently active (used with Config.ALLOW_LATE_JOIN).
-	  - PlayerService.onPlayerAdmitted(fn): runs after a player is admitted.
-	  - PlayerService.onClientReady(fn): runs after a player sends ClientReady.
-	  - PlayerService.onPlayerRemoved(fn): runs after an admitted player leaves.
 ]]
 
 local Players = game:GetService("Players")
@@ -51,9 +49,13 @@ export type NoticePayload = {
 	level: NoticeLevel,
 }
 
+export type AdmissionHandler = (player: Player) -> (boolean, string?)
+export type ClientReadyHandler = (player: Player, commitReady: () -> ()) -> (boolean, string?)
+
 local FULL_OFFICE_KICK_MESSAGE = "This office is full (4/4 players)."
 local LATE_JOIN_KICK_MESSAGE = "A workday is already in progress. Please try again later."
 local JOIN_GATE_ERROR_KICK_MESSAGE = "Unable to verify office status right now. Please try again shortly."
+local ADMISSION_INIT_ERROR_KICK_MESSAGE = "Unable to initialize lobby state. Please rejoin."
 local MAX_NOTICE_LENGTH = 300
 
 local VALID_NOTICE_LEVELS: { [string]: boolean } = table.freeze({
@@ -63,17 +65,16 @@ local VALID_NOTICE_LEVELS: { [string]: boolean } = table.freeze({
 })
 
 local started = false
-local clientReadyRemote: RemoteEvent? = nil
 local noticeRemote: RemoteEvent? = nil
 
 -- Server-only authoritative roster of admitted players, keyed by UserId.
 local admittedPlayers: { [number]: PlayerRecord } = {}
 local admittedCount = 0
 
--- Simple optional hooks for future milestones (1C+).
+-- Registered callbacks from GameStateService (one-way dependency).
 local isMatchInProgressGate: (() -> boolean)? = nil
-local admittedHooks: { (Player) -> () } = {}
-local clientReadyHooks: { (Player) -> () } = {}
+local admissionHandler: AdmissionHandler? = nil
+local clientReadyHandler: ClientReadyHandler? = nil
 local removedHooks: { (Player) -> () } = {}
 
 local PlayerService = {}
@@ -89,6 +90,31 @@ end
 
 local function isValidNoticeLevel(value: unknown): boolean
 	return type(value) == "string" and VALID_NOTICE_LEVELS[value] == true
+end
+
+-- Internal rollback used when a temporary admission fails downstream validation.
+-- Removes the player without firing removedHooks, and PlayerRemoving will see
+-- admittedPlayers[userId] == nil so admittedCount can never be double-decremented.
+local function revokeAdmission(player: Player, kickMessage: string)
+	local userId = player.UserId
+	RateLimiter.clearPlayer(userId)
+
+	if admittedPlayers[userId] ~= nil then
+		admittedPlayers[userId] = nil
+		admittedCount = math.max(0, admittedCount - 1)
+	end
+
+	log.warn(
+		"Revoked admission for %s (UserId %d). Roster restored to %d/%d.",
+		player.Name,
+		userId,
+		admittedCount,
+		Config.MAX_PLAYERS
+	)
+
+	if player.Parent == Players then
+		player:Kick(kickMessage)
+	end
 end
 
 --[[
@@ -133,7 +159,14 @@ function PlayerService.sendNotice(player: Player, message: string, level: Notice
 		level = resolvedLevel :: NoticeLevel,
 	}
 
-	noticeRemote:FireClient(player, payload)
+	local ok, err = pcall(function()
+		(noticeRemote :: RemoteEvent):FireClient(player, payload)
+	end)
+	if not ok then
+		log.warn("Failed to deliver Notice to %s: %s", player.Name, tostring(err))
+		return false
+	end
+
 	return true
 end
 
@@ -202,7 +235,18 @@ local function admitPlayer(player: Player)
 		end
 	end
 
-	-- 3. Admit the player atomically.
+	-- 3. Fail closed if no transactional admission handler is registered.
+	if admissionHandler == nil then
+		log.error(
+			"Rejected %s (UserId %d): no admissionHandler is registered (fail-closed).",
+			player.Name,
+			userId
+		)
+		player:Kick(ADMISSION_INIT_ERROR_KICK_MESSAGE)
+		return
+	end
+
+	-- 4. Temporarily admit the player and run the synchronous transactional admission handler.
 	admittedPlayers[userId] = {
 		userId = userId,
 		name = player.Name,
@@ -212,18 +256,30 @@ local function admitPlayer(player: Player)
 	}
 	admittedCount += 1
 
+	local ok, accepted, reason = pcall(admissionHandler, player)
+	if not ok or type(accepted) ~= "boolean" or accepted ~= true then
+		local detail = if not ok then tostring(accepted) else tostring(reason)
+		log.error(
+			"Admission handler rejected %s (UserId %d): %s. Rolling back admission.",
+			player.Name,
+			userId,
+			detail
+		)
+		revokeAdmission(player, ADMISSION_INIT_ERROR_KICK_MESSAGE)
+		return
+	end
+
 	log.info("Player %s (UserId %d) admitted. Roster: %d/%d.", player.Name, userId, admittedCount, Config.MAX_PLAYERS)
-	runHooks(admittedHooks, "onPlayerAdmitted", player)
 end
 
 local function handlePlayerRemoving(player: Player)
 	local userId = player.UserId
 
-	-- Always clean up rate-limit tracking, even for rejected players.
+	-- Always clean up rate-limit tracking, even for rejected/revoked players.
 	RateLimiter.clearPlayer(userId)
 
 	-- Only decrement admittedCount if this player was actually in admittedPlayers.
-	-- Kicked/rejected players were never added, so they cannot reduce the count.
+	-- Kicked or revoked players were already absent, so they cannot double-decrement.
 	local record = admittedPlayers[userId]
 	if record == nil then
 		log.debug(
@@ -244,6 +300,8 @@ local function handlePlayerRemoving(player: Player)
 end
 
 -- ClientReady ONLY indicates client scripts have loaded; it never grants trust.
+-- Commits record.clientReady = true ONLY after GameStateService validates the snapshot.
+-- Once commitReady() has run, record.clientReady is preserved even on a post-commit error.
 local function handleClientReady(player: Player)
 	local userId = player.UserId
 
@@ -263,21 +321,59 @@ local function handleClientReady(player: Player)
 		return
 	end
 
-	record.clientReady = true
-	log.info("ClientReady received from %s (UserId %d).", player.Name, userId)
+	if clientReadyHandler == nil then
+		log.error(
+			"Ignored ClientReady from %s (UserId %d): no clientReadyHandler registered (fail-closed).",
+			player.Name,
+			userId
+		)
+		return
+	end
+
+	local committed = false
+	local function commitReady()
+		record.clientReady = true
+		committed = true
+	end
+
+	local ok, accepted, reason = pcall(clientReadyHandler, player, commitReady)
+	if not committed then
+		-- Pre-commit failure: commitReady() never ran, so record.clientReady remains false.
+		local detail = if not ok then tostring(accepted) else tostring(reason)
+		log.error(
+			"ClientReady pre-commit failure for %s (UserId %d): %s. State unchanged.",
+			player.Name,
+			userId,
+			detail
+		)
+		return
+	end
+
+	if not ok or type(accepted) ~= "boolean" or accepted ~= true then
+		-- Commit already executed; preserve record.clientReady = true to stay consistent
+		-- with the committed server state and never roll back an already-committed handshake.
+		local detail = if not ok then tostring(accepted) else tostring(reason)
+		log.error(
+			"ClientReady committed for %s (UserId %d), but a post-commit error occurred: %s. Preserving clientReady=true.",
+			player.Name,
+			userId,
+			detail
+		)
+		return
+	end
+
+	log.info("ClientReady committed for %s (UserId %d).", player.Name, userId)
 
 	PlayerService.sendNotice(
 		player,
 		string.format("Welcome to %s! Connected (%d/%d players).", Config.GAME_NAME, admittedCount, Config.MAX_PLAYERS),
 		"info"
 	)
-
-	runHooks(clientReadyHooks, "onClientReady", player)
 end
 
 --[[
 	PlayerService.start(remotes)
-	Called once by init.server.luau after Remotes.createAll() and GameStateService.start().
+	Called once by init.server.luau LAST (Step 6), after GameStateService and LobbyService.
 ]]
 function PlayerService.start(remotes: { [string]: RemoteEvent })
 	if started then
@@ -300,10 +396,8 @@ function PlayerService.start(remotes: { [string]: RemoteEvent })
 	end
 
 	started = true
-	clientReadyRemote = readyEvent
 	noticeRemote = noticeEvent
 
-	-- Connect remote and lifecycle listeners.
 	readyEvent.OnServerEvent:Connect(function(player: Player)
 		-- Intentionally ignore any extra arguments sent by the client.
 		handleClientReady(player)
@@ -324,7 +418,7 @@ function PlayerService.start(remotes: { [string]: RemoteEvent })
 	)
 end
 
--- Simple read-only queries for future milestones (1C+).
+-- Read-only queries for other server services.
 
 function PlayerService.isAdmitted(player: Player): boolean
 	return admittedPlayers[player.UserId] ~= nil
@@ -347,18 +441,18 @@ function PlayerService.getAdmittedPlayers(): { PlayerRecord }
 	return snapshot
 end
 
--- Simple documented hooks for future milestones (1C+).
+-- Simple documented integration hooks (registered by GameStateService before PlayerService.start()).
 
 function PlayerService.setJoinGate(gate: (() -> boolean)?)
 	isMatchInProgressGate = gate
 end
 
-function PlayerService.onPlayerAdmitted(callback: (Player) -> ())
-	table.insert(admittedHooks, callback)
+function PlayerService.setAdmissionHandler(handler: AdmissionHandler?)
+	admissionHandler = handler
 end
 
-function PlayerService.onClientReady(callback: (Player) -> ())
-	table.insert(clientReadyHooks, callback)
+function PlayerService.setClientReadyHandler(handler: ClientReadyHandler?)
+	clientReadyHandler = handler
 end
 
 function PlayerService.onPlayerRemoved(callback: (Player) -> ())

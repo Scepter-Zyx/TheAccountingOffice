@@ -19,11 +19,19 @@ export type GamePhase =
 	| "FinalAudit"
 	| "WeekComplete"
 
+export type SuggestedRole =
+	"Sales Auditor"
+	| "Expense Auditor"
+	| "Accounting Encoder"
+	| "Chief Accountant"
+
 export type PublicPlayerInfo = {
 	userId: number,
 	name: string,
 	displayName: string,
 	clientReady: boolean,
+	isReady: boolean,
+	role: SuggestedRole?,
 }
 
 export type StateSnapshot = {
@@ -33,6 +41,7 @@ export type StateSnapshot = {
 	playerCount: number,
 	players: { PublicPlayerInfo },
 	allowLateJoin: boolean,
+	countdownSeconds: number?,
 }
 
 local Phases = table.freeze({
@@ -53,9 +62,25 @@ local ValidPhases: { [string]: boolean } = table.freeze({
 	WeekComplete = true,
 })
 
+local Roles: { SuggestedRole } = table.freeze({
+	"Sales Auditor" :: SuggestedRole,
+	"Expense Auditor" :: SuggestedRole,
+	"Accounting Encoder" :: SuggestedRole,
+	"Chief Accountant" :: SuggestedRole,
+})
+
+local ValidRoles: { [string]: boolean } = table.freeze({
+	["Sales Auditor"] = true,
+	["Expense Auditor"] = true,
+	["Accounting Encoder"] = true,
+	["Chief Accountant"] = true,
+})
+
 local Types = {
 	Phases = Phases,
 	ValidPhases = ValidPhases,
+	Roles = Roles,
+	ValidRoles = ValidRoles,
 }
 
 return table.freeze(Types)

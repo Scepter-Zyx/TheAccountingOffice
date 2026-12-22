@@ -3,18 +3,20 @@
 	init.client.luau  (client bootstrap)
 
 	Runs once on each player's computer when they join the game.
-	Milestone 1C responsibilities:
-	  1. Wait (with a time limit) for Shared modules (Config, Remotes, Types).
-	  2. Connect Notice AND StateSnapshot listeners BEFORE sending ClientReady.
-	  3. Validate every incoming StateSnapshot strictly; ignore malformed,
-	     duplicate, or outdated snapshots without overwriting the last valid state.
-	  4. Store the latest valid snapshot as a frozen, read-only client mirror.
-	     (The client is NEVER authoritative over game state.)
+	Milestone 1D strict initialization order:
+	  1. Bounded waits for Shared modules, Controllers.LobbyController, and all 5 Remotes.
+	  2. Initialize LobbyController FIRST (so UI is ready before any snapshot arrives).
+	  3. Connect Notice AND StateSnapshot listeners SECOND.
+	  4. Fire ClientReady LAST.
+
+	SECURITY: The client is strictly READ-ONLY over game state. It validates every
+	incoming StateSnapshot and ignores malformed, duplicate, or outdated packets.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SHARED_TIMEOUT_SECONDS = 10
+local CONTROLLER_TIMEOUT_SECONDS = 10
 local REMOTE_TIMEOUT_SECONDS = 10
 local MAX_PLAYER_NAME_LENGTH = 64
 
@@ -41,9 +43,9 @@ local function isValidPlayerName(value: unknown): boolean
 		and string.match(value, "%S") ~= nil
 end
 
-logInfo("Client starting (milestone 1C)...")
+logInfo("Client starting (milestone 1D)...")
 
--- Bounded waits so the client never hangs forever if Rojo is not synced.
+-- 1. Bounded waits for Shared modules and LobbyController.
 local sharedFolder = ReplicatedStorage:WaitForChild("Shared", SHARED_TIMEOUT_SECONDS)
 if sharedFolder == nil then
 	logWarn("Timed out waiting for ReplicatedStorage.Shared. Is Rojo connected?")
@@ -66,16 +68,43 @@ then
 	return
 end
 
+local controllersFolder = script:WaitForChild("Controllers", CONTROLLER_TIMEOUT_SECONDS)
+if controllersFolder == nil then
+	logWarn("Controllers folder was not found under Client script. Check Rojo sync.")
+	return
+end
+
+local lobbyControllerModule = controllersFolder:WaitForChild("LobbyController", CONTROLLER_TIMEOUT_SECONDS)
+if lobbyControllerModule == nil or not lobbyControllerModule:IsA("ModuleScript") then
+	logWarn("LobbyController module was not found under Client.Controllers.")
+	return
+end
+
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
+local LobbyController = require(script.Controllers.LobbyController)
 
 local noticeRemote = Remotes.get(Remotes.Names.NOTICE, REMOTE_TIMEOUT_SECONDS)
 local stateSnapshotRemote = Remotes.get(Remotes.Names.STATE_SNAPSHOT, REMOTE_TIMEOUT_SECONDS)
 local clientReadyRemote = Remotes.get(Remotes.Names.CLIENT_READY, REMOTE_TIMEOUT_SECONDS)
+local setReadyRemote = Remotes.get(Remotes.Names.SET_READY, REMOTE_TIMEOUT_SECONDS)
+local setRoleRemote = Remotes.get(Remotes.Names.SET_ROLE, REMOTE_TIMEOUT_SECONDS)
 
-if noticeRemote == nil or stateSnapshotRemote == nil or clientReadyRemote == nil then
+if
+	noticeRemote == nil
+	or stateSnapshotRemote == nil
+	or clientReadyRemote == nil
+	or setReadyRemote == nil
+	or setRoleRemote == nil
+then
 	logWarn("Required RemoteEvents did not appear in time. Handshake aborted.")
+	return
+end
+
+-- 2. Initialize LobbyController BEFORE connecting listeners or sending ClientReady.
+if not LobbyController.init(setReadyRemote, setRoleRemote) then
+	logWarn("LobbyController failed to initialize. Handshake aborted.")
 	return
 end
 
@@ -113,6 +142,22 @@ local function validateAndFreezeSnapshot(payload: unknown): (Types.StateSnapshot
 		return nil, "allowLateJoin must be a boolean"
 	end
 	local allowLateJoin = data.allowLateJoin :: boolean
+
+	local countdownSeconds: number? = nil
+	if phase == Types.Phases.COUNTDOWN then
+		if
+			not isFiniteWholeNumber(data.countdownSeconds)
+			or (data.countdownSeconds :: number) < 1
+			or (data.countdownSeconds :: number) > Config.LOBBY_COUNTDOWN_SECONDS
+		then
+			return nil, "Countdown phase requires whole countdownSeconds between 1 and LOBBY_COUNTDOWN_SECONDS"
+		end
+		countdownSeconds = data.countdownSeconds :: number
+	else
+		if data.countdownSeconds ~= nil then
+			return nil, "non-Countdown phase must not include countdownSeconds"
+		end
+	end
 
 	if not isFiniteWholeNumber(data.playerCount) or (data.playerCount :: number) < 0 then
 		return nil, "playerCount must be a whole number >= 0"
@@ -181,11 +226,25 @@ local function validateAndFreezeSnapshot(payload: unknown): (Types.StateSnapshot
 			return nil, "player entry #" .. tostring(index) .. " has non-boolean clientReady"
 		end
 
+		if type(playerTable.isReady) ~= "boolean" then
+			return nil, "player entry #" .. tostring(index) .. " has non-boolean isReady"
+		end
+
+		local cleanRole: Types.SuggestedRole? = nil
+		if playerTable.role ~= nil then
+			if type(playerTable.role) ~= "string" or Types.ValidRoles[playerTable.role] ~= true then
+				return nil, "player entry #" .. tostring(index) .. " has invalid role"
+			end
+			cleanRole = playerTable.role :: Types.SuggestedRole
+		end
+
 		local cleanEntry: Types.PublicPlayerInfo = table.freeze({
 			userId = userId,
 			name = playerTable.name :: string,
 			displayName = playerTable.displayName :: string,
 			clientReady = playerTable.clientReady :: boolean,
+			isReady = playerTable.isReady :: boolean,
+			role = cleanRole,
 		})
 		table.insert(cleanPlayers, cleanEntry)
 	end
@@ -197,12 +256,13 @@ local function validateAndFreezeSnapshot(payload: unknown): (Types.StateSnapshot
 		playerCount = playerCount,
 		players = table.freeze(cleanPlayers),
 		allowLateJoin = allowLateJoin,
+		countdownSeconds = countdownSeconds,
 	})
 
 	return cleanSnapshot, nil
 end
 
--- Connect Notice listener BEFORE sending ClientReady.
+-- 3. Connect Notice and StateSnapshot listeners BEFORE sending ClientReady.
 noticeRemote.OnClientEvent:Connect(function(payload: unknown)
 	if type(payload) ~= "table" then
 		logWarn("Received malformed Notice payload from server.")
@@ -218,16 +278,18 @@ noticeRemote.OnClientEvent:Connect(function(payload: unknown)
 		return
 	end
 
-	if level == "warn" then
+	local levelStr = if type(level) == "string" then level else "info"
+	LobbyController.showNotice(message, levelStr)
+
+	if levelStr == "warn" then
 		warn("[AccountingOffice][Notice][WARN] " .. message)
-	elseif level == "error" then
+	elseif levelStr == "error" then
 		warn("[AccountingOffice][Notice][ERROR] " .. message)
 	else
 		print("[AccountingOffice][Notice] " .. message)
 	end
 end)
 
--- Connect StateSnapshot listener BEFORE sending ClientReady.
 stateSnapshotRemote.OnClientEvent:Connect(function(payload: unknown)
 	local snapshot, validationError = validateAndFreezeSnapshot(payload)
 	if snapshot == nil then
@@ -250,26 +312,30 @@ stateSnapshotRemote.OnClientEvent:Connect(function(payload: unknown)
 	latestSnapshot = snapshot
 	lastRevision = snapshot.revision
 
-	local readyCount = 0
+	LobbyController.render(snapshot)
+
+	local lobbyReadyCount = 0
 	for _, playerInfo in snapshot.players do
-		if playerInfo.clientReady then
-			readyCount += 1
+		if playerInfo.isReady then
+			lobbyReadyCount += 1
 		end
 	end
 
 	local label = if isInitial then "Initial StateSnapshot" else "Updated StateSnapshot"
 	logInfo(
 		string.format(
-			"%s received: rev=%d, phase=%s, players=%d/%d (ready=%d).",
+			"%s received: rev=%d, phase=%s, players=%d/%d (lobbyReady=%d, countdown=%s).",
 			label,
 			snapshot.revision,
 			snapshot.phase,
 			snapshot.playerCount,
 			snapshot.maxPlayers,
-			readyCount
+			lobbyReadyCount,
+			tostring(snapshot.countdownSeconds)
 		)
 	)
 end)
 
+-- 4. Send ClientReady LAST, only after LobbyController and listeners are ready.
 logInfo("Sending ClientReady to server...")
 clientReadyRemote:FireServer()

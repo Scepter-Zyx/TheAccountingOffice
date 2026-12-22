@@ -22,10 +22,10 @@ local Config = {
 	-- Players ---------------------------------------------------------------
 	MAX_PLAYERS = 4, -- Game design limit. (Also set the place limit to 4 in Roblox game settings.)
 	MIN_PLAYERS_TO_START = 1, -- 1 lets you test alone. Raise it later if you want.
-	ALLOW_LATE_JOIN = true, -- Players may join mid-week if a slot is free. (Used in milestone 1B.)
+	ALLOW_LATE_JOIN = true, -- Players may join mid-week if a slot is free. (Used in milestone 1B/1C/1D.)
 
 	-- Lobby -----------------------------------------------------------------
-	LOBBY_COUNTDOWN_SECONDS = 5, -- Countdown after everyone is ready. (Used in milestone 1D.)
+	LOBBY_COUNTDOWN_SECONDS = 5, -- Whole seconds (1..60) after everyone is ready. (Used in milestone 1D.)
 
 	-- Clock (all used in milestone 1E) ---------------------------------------
 	REAL_SECONDS_PER_GAME_HOUR = 120, -- 1 in-game hour = 2 real minutes
@@ -95,8 +95,10 @@ validateConfig = function()
 	check(type(Config.ALLOW_LATE_JOIN) == "boolean", "ALLOW_LATE_JOIN must be true or false")
 
 	check(
-		isFiniteNumber(Config.LOBBY_COUNTDOWN_SECONDS) and Config.LOBBY_COUNTDOWN_SECONDS >= 0,
-		"LOBBY_COUNTDOWN_SECONDS must be a normal number that is 0 or more"
+		isWholeNumber(Config.LOBBY_COUNTDOWN_SECONDS)
+			and Config.LOBBY_COUNTDOWN_SECONDS >= 1
+			and Config.LOBBY_COUNTDOWN_SECONDS <= 60,
+		"LOBBY_COUNTDOWN_SECONDS must be a whole number between 1 and 60"
 	)
 	check(
 		isFiniteNumber(Config.REAL_SECONDS_PER_GAME_HOUR) and Config.REAL_SECONDS_PER_GAME_HOUR > 0,

@@ -1,6 +1,6 @@
 # PROJECT STATUS — The Accounting Office
 
-**Last Updated:** December 21, 2026
+**Last Updated:** December 22, 2026
 
 ## 1. Project Overview
 
@@ -67,10 +67,13 @@ The generated `test-build.rbxl` file is a local build artifact and should not be
 TheAccountingOffice/
 ├── src/
 │   ├── client/
+│   │   ├── Controllers/
+│   │   │   └── LobbyController.luau
 │   │   └── init.client.luau
 │   ├── server/
 │   │   ├── Services/
 │   │   │   ├── GameStateService.luau
+│   │   │   ├── LobbyService.luau
 │   │   │   └── PlayerService.luau
 │   │   ├── Util/
 │   │   │   ├── Logger.luau
@@ -90,7 +93,7 @@ TheAccountingOffice/
 └── PROJECT_STATUS.md
 ```
 
-**Important:** This is the recorded project structure at the completion of Milestone 1C. Future milestones will add or modify files.
+**Important:** This is the recorded project structure at the completion of Milestone 1D (pending GitHub commit and push). Future milestones will add or modify files.
 
 The `Hello.luau` file is retained in the recorded structure. Its removal or continued use has not been established as a milestone requirement.
 
@@ -152,9 +155,6 @@ Roles are intended to be soft assignments. Players should be able to assist one 
 
 The following systems are part of the overall game vision but have not yet been implemented:
 
-- Lobby and player readiness
-- Role selection
-- Countdown and match start
 - Workweek clock
 - Daily work phases
 - Double-entry bookkeeping
@@ -372,6 +372,71 @@ Git commit:
 
 The milestone and updated project documentation were pushed to the private GitHub repository.
 
+### Milestone 1D — Lobby & Player Readiness
+
+**Status: IMPLEMENTED & TESTED (Not yet committed or pushed to GitHub)**
+
+Implemented:
+
+- `LobbyService` and `LobbyController`.
+- Server-authoritative player readiness and suggested roles.
+- Lobby countdown and cancellation behavior.
+- Countdown cancellation when a player joins or leaves.
+- Readiness reset for remaining players after a departure during countdown.
+- Role changes during countdown without cancelling it.
+- Responsive lobby UI, including portrait and landscape layouts with scrolling.
+- Independent rate limits for `SetReady`, `SetRole`, and `ClientReady`.
+- Transactional lobby-state updates and post-commit error handling.
+- Protected notification delivery so one recipient failure does not prevent other recipients from receiving notices.
+- Corrected the corrupted disconnect-notice punctuation.
+
+Files created:
+
+- `src/server/Services/LobbyService.luau`
+- `src/client/Controllers/LobbyController.luau`
+
+Files replaced:
+
+- `src/shared/Config.luau`
+- `src/shared/Remotes.luau`
+- `src/shared/Types.luau`
+- `src/server/Services/PlayerService.luau`
+- `src/server/Services/GameStateService.luau`
+- `src/server/init.server.luau`
+- `src/client/init.client.luau`
+
+Verification:
+
+| Test | Result |
+|---|---|
+| Rojo build after final `LobbyService` revision | Passed |
+| Server startup and service initialization | Passed |
+| All five RemoteEvents confirmed in Studio | Passed |
+| Solo-player countdown start and cancellation | Passed |
+| Role changes during countdown | Passed |
+| `SetReady` and `SetRole` rate limiting | Passed |
+| Two-player and four-player lobby synchronization | Passed |
+| Four-player countdown start and completion | Passed |
+| Unready during countdown | Passed |
+| Player departure during countdown (remaining players reset to Not Ready) | Passed |
+| Final two-player regression test for disconnect notice | Passed |
+| Portrait and landscape UI layouts | Passed |
+
+The final two-player regression test confirmed the exact notice:
+
+`Player2 left the lobby. Countdown cancelled - please ready up again.`
+
+Remaining unverified cases (not runtime-tested and not claimed as passed):
+
+- Runtime late-join behavior during an active `Workday` was not directly tested.
+- Deliberate transaction commit-failure injection was not performed.
+- Deliberate snapshot-delivery and post-commit `Notice` failure injection was not performed.
+- Gemini's final independent review covered the current `LobbyService`, `GameStateService`, and `PlayerService` only. It did not inspect every shared/configuration module.
+
+Git commit:
+
+Pending (Milestone 1D has not yet been committed or pushed to GitHub).
+
 ---
 
 ## 7. Current Configuration and Remote Events
@@ -389,7 +454,7 @@ The current configuration includes:
 | RATE_LIMIT_MAX_REQUESTS | 5 |
 | RATE_LIMIT_WINDOW_SECONDS | 2 |
 
-These values describe the configuration at the end of Milestone 1C. Later milestones may modify or extend them.
+These values describe the configuration at the completion of Milestone 1D (`LOBBY_COUNTDOWN_SECONDS` validation requires a whole number between 1 and 60 inclusive). Later milestones may modify or extend them.
 
 ### 7.2 Existing RemoteEvents
 
@@ -399,8 +464,7 @@ The existing remote system includes:
 - `Notice`
 - `ClientReady`
 - `SetReady`
-
-`SetRole` has not yet been added.
+- `SetRole`
 
 ---
 
@@ -412,17 +476,15 @@ The following items must not be treated as completed features.
 
 - No independent automated test suite exists yet.
 - No confirmed strict Luau static-analysis report has been produced.
-- Some multiplayer tests were verified through client output rather than independent server logs.
-- Dedicated malformed snapshot and rate-limit stress tests remain outstanding.
-- Active-match late joining has not been verified.
-- The disabled late-join configuration has not been tested.
+- Some earlier multiplayer tests were verified through client output rather than independent server logs.
+- Dedicated malformed-snapshot tests remain outstanding.
+- Runtime late-join behavior during an active `Workday` (including with `ALLOW_LATE_JOIN=false`) has not been directly tested.
+- Deliberate transaction commit-failure injection has not been performed.
+- Deliberate snapshot-delivery and post-commit `Notice` failure injection has not been performed.
+- Gemini's final independent review of Milestone 1D covered `LobbyService`, `GameStateService`, and `PlayerService` only and did not inspect every shared/configuration module.
 
 ### 8.2 Gameplay Limitations
 
-- No functioning lobby interface exists yet.
-- No player role-selection interface exists yet.
-- No actual readiness controls exist yet.
-- No countdown gameplay flow exists yet.
 - No workweek clock exists yet.
 - No accounting transaction system exists yet.
 - No actual financial investigation system exists yet.
@@ -438,49 +500,28 @@ The following items must not be treated as completed features.
 
 ## 9. Current Development Status
 
-**Latest completed milestone:** Milestone 1C — Shared Game State
+**Latest implemented and tested milestone:** Milestone 1D — Lobby & Player Readiness (pending GitHub commit and push)
 
-**Next milestone:** Milestone 1D — Lobby and Player Readiness
+**Next milestone:** Milestone 1E — Workweek Clock & Schedule
 
-Milestone 1D is currently in the design-review stage.
+Milestone 1D has been implemented and tested in Roblox Studio, with remaining unverified edge cases documented honestly in Sections 6 and 8.1. It has not yet been committed or pushed to GitHub.
 
-No Milestone 1D gameplay code has been approved or implemented yet.
-
-The existing source files must be inspected before implementation begins. The approved design must account for the current Rojo mapping, server-side state ownership, revision-based snapshots, player admission, and remote validation.
+Milestone 1E has not been designed, approved, or implemented yet.
 
 ---
 
-## 10. Milestone 1D — Lobby and Player Readiness (Planned)
+## 10. Milestone 1E — Workweek Clock & Schedule (Planned)
 
 The intended scope includes:
 
-- Server-authoritative player readiness.
-- Player role selection.
-- Lobby player roster updates.
-- Countdown management.
-- Countdown cancellation when readiness conditions change.
-- Lobby user interface.
-- Client-side lobby controller.
-- Server-side validation of readiness and role requests.
-- Safe integration with the existing GameStateService and PlayerService.
+- Server-authoritative workweek clock and time progression (`REAL_SECONDS_PER_GAME_HOUR`, Studio-only `DEV_TIME_MULTIPLIER`, periodic client resync).
+- Weekday schedule (Monday–Friday, 9:00 AM–5:00 PM) and Saturday schedule (9:00 AM–7:00 PM), with Sunday skipped.
+- Workday-to-`DayEnd` transitions and Saturday-only `FinalAudit` transition guard registered with `GameStateService`.
+- Public clock state synchronization and lightweight client clock display.
 
-Potential new files:
+No Milestone 1E code has been designed, approved, or implemented yet.
 
-- `src/server/Services/LobbyService.luau`
-- `src/client/Controllers/LobbyController.luau`
-
-Potential modifications:
-
-- `src/shared/Config.luau`
-- `src/shared/Remotes.luau`
-- `src/shared/Types.luau`
-- `src/server/Services/GameStateService.luau`
-- `src/server/init.server.luau`
-- `src/client/init.client.luau`
-
-These are proposed changes, not completed implementation.
-
-The Milestone 1D design must be reviewed and approved before code is written.
+The Milestone 1E design must be reviewed and approved before code is written.
 
 ---
 
